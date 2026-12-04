@@ -1,332 +1,175 @@
-#include <stdlib.h>
-#include <string.h>
-#include <stdio.h>
-#include "libbitcoinpqc/bitcoinpqc.h"
-#include "libbitcoinpqc/ml_dsa.h"
-#include "libbitcoinpqc/slh_dsa.h"
-#include "secp256k1_schnorr.h"
+/**
+ * @file solanapqc.h
+ * @brief Main header file for the Solana PQC library
+ *
+ * Post-quantum signature primitives for Solana quantum-resistance research.
+ *
+ * Algorithms:
+ * - ML-DSA-44 (CRYSTALS-Dilithium, FIPS 204) — NIST Level 2
+ * - SLH-DSA-SHA2-128s (SPHINCS+, FIPS 205) — NIST Level 1
+ * - secp256k1 Schnorr (BIP 340)
+ *
+ * NOTE: Solana's native transaction signature scheme is Ed25519.
+ * The secp256k1 Schnorr implementation is an additional classical
+ * cryptographic primitive and is not Solana's native signature scheme.
+ */
 
-// Debug mode flag - set to 0 to disable debug output
-#define BITCOIN_PQC_DEBUG 0
+#ifndef SOLANA_PQC_H
+#define SOLANA_PQC_H
 
-// Conditional debug print macro
-#define DEBUG_PRINT(fmt, ...) \
-    do { if (BITCOIN_PQC_DEBUG) printf(fmt, ##__VA_ARGS__); } while (0)
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-size_t bitcoin_pqc_public_key_size(bitcoin_pqc_algorithm_t algorithm) {
-    switch (algorithm) {
-        case BITCOIN_PQC_SECP256K1_SCHNORR:
-            return 32; // X-only public key size for secp256k1
-        case BITCOIN_PQC_ML_DSA_44:
-            return ML_DSA_44_PUBLIC_KEY_SIZE;
-        case BITCOIN_PQC_SLH_DSA_SHA2_128S:
-            return SLH_DSA_SHA2_128S_PUBLIC_KEY_SIZE;
-        default:
-            return 0;
-    }
-}
+#include <stddef.h>
+#include <stdint.h>
 
-size_t bitcoin_pqc_secret_key_size(bitcoin_pqc_algorithm_t algorithm) {
-    switch (algorithm) {
-        case BITCOIN_PQC_SECP256K1_SCHNORR:
-            return 32; // Private key size for secp256k1
-        case BITCOIN_PQC_ML_DSA_44:
-            return ML_DSA_44_SECRET_KEY_SIZE;
-        case BITCOIN_PQC_SLH_DSA_SHA2_128S:
-            return SLH_DSA_SHA2_128S_SECRET_KEY_SIZE;
-        default:
-            return 0;
-    }
-}
+/* Algorithm identifiers */
+typedef enum {
+    SOLANA_PQC_SECP256K1_SCHNORR = 0,  /* BIP 340 Schnorr + X-Only */
+    SOLANA_PQC_ML_DSA_44 = 1,          /* FIPS 204 - CRYSTALS-Dilithium Level 2 */
+    SOLANA_PQC_SLH_DSA_SHA2_128S = 2   /* FIPS 205 - SLH-DSA-SHA2-128s Level 1 */
+} solana_pqc_algorithm_t;
 
-size_t bitcoin_pqc_signature_size(bitcoin_pqc_algorithm_t algorithm) {
-    switch (algorithm) {
-        case BITCOIN_PQC_SECP256K1_SCHNORR:
-            return 64; // Schnorr signature size for secp256k1
-        case BITCOIN_PQC_ML_DSA_44:
-            return ML_DSA_44_SIGNATURE_SIZE;
-        case BITCOIN_PQC_SLH_DSA_SHA2_128S:
-            return SLH_DSA_SHA2_128S_SIGNATURE_SIZE;
-        default:
-            return 0;
-    }
-}
+/* Common error codes */
+typedef enum {
+    SOLANA_PQC_OK = 0,
+    SOLANA_PQC_ERROR_BAD_ARG = -1,
+    SOLANA_PQC_ERROR_BAD_KEY = -2,
+    SOLANA_PQC_ERROR_BAD_SIGNATURE = -3,
+    SOLANA_PQC_ERROR_NOT_IMPLEMENTED = -4
+} solana_pqc_error_t;
 
-bitcoin_pqc_error_t bitcoin_pqc_keygen(
-    bitcoin_pqc_algorithm_t algorithm,
-    bitcoin_pqc_keypair_t *keypair,
+/**
+ * @brief Key pair structure
+ */
+typedef struct {
+    solana_pqc_algorithm_t algorithm;
+    void *public_key;
+    void *secret_key;
+    size_t public_key_size;
+    size_t secret_key_size;
+} solana_pqc_keypair_t;
+
+/**
+ * @brief Signature structure
+ */
+typedef struct {
+    solana_pqc_algorithm_t algorithm;
+    uint8_t *signature;
+    size_t signature_size;
+} solana_pqc_signature_t;
+
+/**
+ * @brief Get the public key size for an algorithm
+ *
+ * @param algorithm The algorithm identifier
+ * @return The size in bytes, or 0 if the algorithm is not supported
+ */
+size_t solana_pqc_public_key_size(solana_pqc_algorithm_t algorithm);
+
+/**
+ * @brief Get the secret key size for an algorithm
+ *
+ * @param algorithm The algorithm identifier
+ * @return The size in bytes, or 0 if the algorithm is not supported
+ */
+size_t solana_pqc_secret_key_size(solana_pqc_algorithm_t algorithm);
+
+/**
+ * @brief Get the signature size for an algorithm
+ *
+ * @param algorithm The algorithm identifier
+ * @return The size in bytes, or 0 if the algorithm is not supported
+ */
+size_t solana_pqc_signature_size(solana_pqc_algorithm_t algorithm);
+
+/**
+ * @brief Generate a key pair
+ *
+ * @param algorithm The algorithm to use
+ * @param keypair Pointer to keypair structure to populate
+ * @param random_data User-provided random data (entropy)
+ * @param random_data_size Size of random data:
+ *     - SOLANA_PQC_SECP256K1_SCHNORR: must be >= 32 bytes
+ *     - PQC algorithms: must be >= 128 bytes
+ * @return SOLANA_PQC_OK on success, error code otherwise
+ */
+solana_pqc_error_t solana_pqc_keygen(
+    solana_pqc_algorithm_t algorithm,
+    solana_pqc_keypair_t *keypair,
     const uint8_t *random_data,
     size_t random_data_size
-) {
-    if (!keypair || !random_data) {
-        return BITCOIN_PQC_ERROR_BAD_ARG;
-    }
+);
 
-    if (algorithm == BITCOIN_PQC_SECP256K1_SCHNORR) {
-        if (random_data_size < 32) {
-            return BITCOIN_PQC_ERROR_BAD_ARG;
-        }
-    } else if (random_data_size < 128) {
-        return BITCOIN_PQC_ERROR_BAD_ARG;
-    }
+/**
+ * @brief Free resources associated with a keypair
+ *
+ * @param keypair The keypair to free
+ */
+void solana_pqc_keypair_free(solana_pqc_keypair_t *keypair);
 
-    // Get key sizes
-    size_t pk_size = bitcoin_pqc_public_key_size(algorithm);
-    size_t sk_size = bitcoin_pqc_secret_key_size(algorithm);
-
-    if (pk_size == 0 || sk_size == 0) {
-        return BITCOIN_PQC_ERROR_BAD_ARG;
-    }
-
-    // Allocate memory for keys
-    uint8_t *pk = malloc(pk_size);
-    uint8_t *sk = malloc(sk_size);
-
-    if (!pk || !sk) {
-        free(pk);
-        free(sk);
-        return BITCOIN_PQC_ERROR_BAD_ARG;
-    }
-
-    int result;
-    switch (algorithm) {
-        case BITCOIN_PQC_SECP256K1_SCHNORR:
-            result = secp256k1_schnorr_keygen(pk, sk, random_data, random_data_size);
-            break;
-        case BITCOIN_PQC_ML_DSA_44:
-            result = ml_dsa_44_keygen(pk, sk, random_data, random_data_size);
-            break;
-        case BITCOIN_PQC_SLH_DSA_SHA2_128S:
-            result = slh_dsa_sha2_128s_keygen(pk, sk, random_data, random_data_size);
-            break;
-        default:
-            free(pk);
-            free(sk);
-            return BITCOIN_PQC_ERROR_NOT_IMPLEMENTED;
-    }
-
-    if (result != 0) {
-        free(pk);
-        free(sk);
-        return BITCOIN_PQC_ERROR_BAD_KEY;
-    }
-
-    // Initialize the keypair structure
-    keypair->algorithm = algorithm;
-    keypair->public_key = pk;
-    keypair->secret_key = sk;
-    keypair->public_key_size = pk_size;
-    keypair->secret_key_size = sk_size;
-
-    return BITCOIN_PQC_OK;
-}
-
-void bitcoin_pqc_keypair_free(bitcoin_pqc_keypair_t *keypair) {
-    if (keypair) {
-        if (keypair->public_key) {
-            // Clear public key memory before freeing
-            memset(keypair->public_key, 0, keypair->public_key_size);
-            free(keypair->public_key);
-            keypair->public_key = NULL;
-        }
-
-        if (keypair->secret_key) {
-            // Clear secret key memory before freeing
-            memset(keypair->secret_key, 0, keypair->secret_key_size);
-            free(keypair->secret_key);
-            keypair->secret_key = NULL;
-        }
-
-        // Reset structure fields
-        keypair->public_key_size = 0;
-        keypair->secret_key_size = 0;
-        keypair->algorithm = 0;
-    }
-}
-
-bitcoin_pqc_error_t bitcoin_pqc_sign(
-    bitcoin_pqc_algorithm_t algorithm,
+/**
+ * @brief Sign a message
+ *
+ * @param algorithm The algorithm to use
+ * @param secret_key The secret key to sign with
+ * @param secret_key_size Size of the secret key
+ * @param message The message to sign
+ * @param message_size Size of the message:
+ *     - SOLANA_PQC_SECP256K1_SCHNORR: must be >= 32 bytes;
+ *       first 32 bytes used as pre-hashed message (BIP 340)
+ *     - PQC algorithms: raw message of any length
+ * @param signature Pointer to signature structure to populate
+ * @return SOLANA_PQC_OK on success, error code otherwise
+ */
+solana_pqc_error_t solana_pqc_sign(
+    solana_pqc_algorithm_t algorithm,
     const uint8_t *secret_key,
     size_t secret_key_size,
     const uint8_t *message,
     size_t message_size,
-    bitcoin_pqc_signature_t *signature
-) {
-    if (!secret_key || !message || !signature) {
-        return BITCOIN_PQC_ERROR_BAD_ARG;
-    }
+    solana_pqc_signature_t *signature
+);
 
-    DEBUG_PRINT("bitcoin_pqc_sign: algorithm=%d, message_size=%zu, secret_key_size=%zu\n",
-           algorithm, message_size, secret_key_size);
+/**
+ * @brief Free resources associated with a signature
+ *
+ * @param signature The signature to free
+ */
+void solana_pqc_signature_free(solana_pqc_signature_t *signature);
 
-    // Check if secret key size matches the expected size for the algorithm
-    if (secret_key_size != bitcoin_pqc_secret_key_size(algorithm)) {
-        DEBUG_PRINT("bitcoin_pqc_sign: Bad key size. Expected %zu, got %zu\n",
-               bitcoin_pqc_secret_key_size(algorithm), secret_key_size);
-        return BITCOIN_PQC_ERROR_BAD_KEY;
-    }
-
-    // Get signature size for buffer allocation
-    size_t sig_size = bitcoin_pqc_signature_size(algorithm);
-    if (sig_size == 0) {
-        DEBUG_PRINT("bitcoin_pqc_sign: Bad algorithm or signature size. Size=%zu\n", sig_size);
-        return BITCOIN_PQC_ERROR_BAD_ARG;
-    }
-
-    // Allocate signature buffer
-    uint8_t *sig = malloc(sig_size);
-    if (!sig) {
-        DEBUG_PRINT("bitcoin_pqc_sign: Memory allocation failed\n");
-        return BITCOIN_PQC_ERROR_BAD_ARG;
-    }
-
-    size_t actual_sig_len;
-    int result;
-
-    switch (algorithm) {
-        case BITCOIN_PQC_SECP256K1_SCHNORR:
-            if (message_size < 32) {
-                free(sig);
-                return BITCOIN_PQC_ERROR_BAD_ARG;
-            }
-            DEBUG_PRINT("bitcoin_pqc_sign: Calling secp256k1_schnorr_sign\n");
-            result = secp256k1_schnorr_sign(sig, &actual_sig_len, secret_key, message, message_size);
-            break;
-        case BITCOIN_PQC_ML_DSA_44:
-            DEBUG_PRINT("bitcoin_pqc_sign: Calling ml_dsa_44_sign\n");
-            result = ml_dsa_44_sign(sig, &actual_sig_len, message, message_size,
-                                  secret_key);
-            break;
-        case BITCOIN_PQC_SLH_DSA_SHA2_128S:
-            DEBUG_PRINT("bitcoin_pqc_sign: Calling slh_dsa_sha2_128s_sign\n");
-            result = slh_dsa_sha2_128s_sign(sig, &actual_sig_len, message, message_size,
-                                           secret_key);
-            break;
-        default:
-            free(sig);
-            DEBUG_PRINT("bitcoin_pqc_sign: Unsupported algorithm %d\n", algorithm);
-            return BITCOIN_PQC_ERROR_NOT_IMPLEMENTED;
-    }
-
-    DEBUG_PRINT("bitcoin_pqc_sign: Algorithm-specific sign function returned %d, actual_sig_len=%zu\n",
-           result, actual_sig_len);
-
-    if (result != 0) {
-        free(sig);
-        if (algorithm == BITCOIN_PQC_SECP256K1_SCHNORR) {
-            if (result == SECP256K1_SCHNORR_ERR_ARG) {
-                return BITCOIN_PQC_ERROR_BAD_ARG;
-            }
-            if (result == SECP256K1_SCHNORR_ERR_KEY) {
-                return BITCOIN_PQC_ERROR_BAD_KEY;
-            }
-            return BITCOIN_PQC_ERROR_BAD_SIGNATURE;
-        }
-        if (result == -1) {
-            return BITCOIN_PQC_ERROR_BAD_ARG;
-        }
-        return BITCOIN_PQC_ERROR_BAD_SIGNATURE;
-    }
-
-    // Initialize the signature structure
-    signature->algorithm = algorithm;
-    signature->signature = sig;
-    signature->signature_size = actual_sig_len;
-
-    DEBUG_PRINT("bitcoin_pqc_sign: Signature created successfully, size=%zu\n", signature->signature_size);
-
-    return BITCOIN_PQC_OK;
-}
-
-void bitcoin_pqc_signature_free(bitcoin_pqc_signature_t *signature) {
-    if (signature) {
-        if (signature->signature) {
-            // Clear signature memory before freeing
-            memset(signature->signature, 0, signature->signature_size);
-            free(signature->signature);
-            signature->signature = NULL;
-        }
-
-        // Reset structure fields
-        signature->signature_size = 0;
-        signature->algorithm = 0;
-    }
-}
-
-bitcoin_pqc_error_t bitcoin_pqc_verify(
-    bitcoin_pqc_algorithm_t algorithm,
+/**
+ * @brief Verify a signature
+ *
+ * @param algorithm The algorithm to use
+ * @param public_key The public key to verify with
+ * @param public_key_size Size of the public key
+ * @param message The message to verify
+ * @param message_size Size of the message:
+ *     - SOLANA_PQC_SECP256K1_SCHNORR: must be >= 32 bytes;
+ *       first 32 bytes used as pre-hashed message (BIP 340)
+ *     - PQC algorithms: raw message of any length
+ * @param signature The signature to verify
+ * @param signature_size Size of the signature
+ * @return SOLANA_PQC_OK if signature is valid, error code otherwise
+ */
+solana_pqc_error_t solana_pqc_verify(
+    solana_pqc_algorithm_t algorithm,
     const uint8_t *public_key,
     size_t public_key_size,
     const uint8_t *message,
     size_t message_size,
     const uint8_t *signature,
     size_t signature_size
-) {
-    if (!public_key || !message || !signature) {
-        DEBUG_PRINT("bitcoin_pqc_verify: Invalid arguments\n");
-        return BITCOIN_PQC_ERROR_BAD_ARG;
-    }
+);
 
-    DEBUG_PRINT("bitcoin_pqc_verify: algorithm=%d, message_size=%zu, public_key_size=%zu, signature_size=%zu\n",
-           algorithm, message_size, public_key_size, signature_size);
+/* Algorithm-specific header includes */
+#include "ml_dsa.h"
+#include "slh_dsa.h"
 
-    // Check if key size matches the expected size for the algorithm
-    if (public_key_size != bitcoin_pqc_public_key_size(algorithm)) {
-        DEBUG_PRINT("bitcoin_pqc_verify: Bad public key size. Expected %zu, got %zu\n",
-               bitcoin_pqc_public_key_size(algorithm), public_key_size);
-        return BITCOIN_PQC_ERROR_BAD_KEY;
-    }
-
-    // Get expected signature size
-    size_t expected_sig_size = bitcoin_pqc_signature_size(algorithm);
-    if (signature_size != expected_sig_size) {
-      DEBUG_PRINT("bitcoin_pqc_verify: Bad signature size. Expected %zu, got %zu\n",
-                  expected_sig_size, signature_size);
-      return BITCOIN_PQC_ERROR_BAD_SIGNATURE;
-    }
-
-    int result;
-    switch (algorithm) {
-        case BITCOIN_PQC_SECP256K1_SCHNORR:
-            if (message_size < 32) {
-                DEBUG_PRINT("bitcoin_pqc_verify: Schnorr message too short\n");
-                return BITCOIN_PQC_ERROR_BAD_ARG;
-            }
-            DEBUG_PRINT("bitcoin_pqc_verify: Calling secp256k1_schnorr_verify\n");
-            result = secp256k1_schnorr_verify(
-                signature,
-                signature_size,
-                message,
-                message_size,
-                public_key
-            );
-            break;
-        case BITCOIN_PQC_ML_DSA_44:
-            DEBUG_PRINT("bitcoin_pqc_verify: Calling ml_dsa_44_verify\n");
-            result = ml_dsa_44_verify(signature, signature_size, message, message_size, public_key);
-            break;
-        case BITCOIN_PQC_SLH_DSA_SHA2_128S:
-            DEBUG_PRINT("bitcoin_pqc_verify: Calling slh_dsa_sha2_128s_verify\n");
-            result = slh_dsa_sha2_128s_verify(signature, signature_size, message, message_size, public_key);
-            break;
-        default:
-            DEBUG_PRINT("bitcoin_pqc_verify: Unsupported algorithm %d\n", algorithm);
-            return BITCOIN_PQC_ERROR_NOT_IMPLEMENTED;
-    }
-
-    DEBUG_PRINT("bitcoin_pqc_verify: Algorithm-specific verify function returned %d\n", result);
-
-    if (result != 0) {
-        if (algorithm == BITCOIN_PQC_SECP256K1_SCHNORR) {
-            if (result == SECP256K1_SCHNORR_ERR_ARG) {
-                return BITCOIN_PQC_ERROR_BAD_ARG;
-            }
-            if (result == SECP256K1_SCHNORR_ERR_KEY) {
-                return BITCOIN_PQC_ERROR_BAD_KEY;
-            }
-        }
-        return BITCOIN_PQC_ERROR_BAD_SIGNATURE;
-    }
-
-    return BITCOIN_PQC_OK;
+#ifdef __cplusplus
 }
+#endif
+
+#endif /* SOLANA_PQC_H */
